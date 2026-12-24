@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -347,11 +348,12 @@ func (s *Server) routes() {
 	})
 	s.Mux.HandleFunc("POST /api/missions/{id}/tick", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if err := s.Core.TickMission(r.Context(), id); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ticked"})
+		go func() {
+			if err := s.Core.TickMission(context.Background(), id); err != nil {
+				s.Core.Logger.Warn("manual tick failed", "mission", id, "err", err)
+			}
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ticked"})
 	})
 	s.Mux.HandleFunc("POST /api/missions/{id}/tasks/{taskID}/retry", func(w http.ResponseWriter, r *http.Request) {
 		missionID := r.PathValue("id")

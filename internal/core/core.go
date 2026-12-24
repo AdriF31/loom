@@ -154,9 +154,12 @@ func (c *Core) StartLoop(ctx context.Context, interval time.Duration) {
 						}
 					}
 				}
-				if err := c.TickMission(ctx, m.ID); err != nil {
-					c.Logger.Warn("background tick failed", "mission", m.ID, "err", err)
-				}
+				mID := m.ID
+				go func() {
+					if err := c.TickMission(ctx, mID); err != nil {
+						c.Logger.Warn("background tick failed", "mission", mID, "err", err)
+					}
+				}()
 			}
 		}
 	}
