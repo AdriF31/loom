@@ -2,7 +2,6 @@
 
 **Loom** is a local-first, **multi-domain autonomous agent orchestration system** built from scratch. It coordinates teams of CLI-based AI agents across software engineering, UI/UX design, research/writing, and market research — while cutting token waste, enabling interactive non-slop design exploration (powered by `impeccable` + **FigCraft headless MCP**), and providing a modern real-time web workbench.
 
-> **Workspace:** `/Users/dry/Documents/projects/personal/AI-Project/full-otonom-ai-company/loom`  
 > **Status:** Implemented & running locally (`http://127.0.0.1:7878`).
 
 ## Why Loom?

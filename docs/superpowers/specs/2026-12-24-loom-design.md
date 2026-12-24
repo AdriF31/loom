@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24  
 **Status:** Draft — awaiting user approval  
-**Project Root:** `/Users/dry/.gemini/antigravity/scratch/loom`
+**Project Root:** `./loom` (repo root)
 
 ---
 
