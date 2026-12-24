@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const DefaultIdleTimeout = 2 * time.Minute
+const DefaultIdleTimeout = 3 * time.Minute
 
 type RunEvent struct {
 	Kind   string

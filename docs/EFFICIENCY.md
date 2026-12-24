@@ -13,7 +13,8 @@ Every transition that can be decided by code **never spawns a CLI process**:
 - YAML frontmatter schema & `summary` length check (`frontmatter_valid`)
 - `[[wikilinks]]` resolve to real notes (`wikilinks_valid`)
 - Build / lint / test shell exit code == 0 (`cmd_exit_zero`)
-- Distinct variant dial fingerprints ≥ 2 (`min_variants:2`)
+- ≥ 2 variant files + ≥ 2 distinct layout fingerprints (`min_variants:2`, `distinct_variants:2`; normalized 8×16 luminance grid for PNG and CSS layout tokens for HTML, so recolored clones fail)
+- Every `❌ FAIL` item in the critique is addressed in the polish report (`critique_fixes`)
 - DAG dependency readiness & retry counting
 
 **Result:** Routing, approval flips, and simple validation run deterministically in Go and never wake up an LLM session.

@@ -1,32 +1,22 @@
 ---
 id: impeccable
-title: Impeccable Design Suite (Stage-Routed)
+title: Impeccable Design Suite (Inline Craft Floor)
 packs: [ui-ux-design, software-engineering]
 roles: [strategist, designer, frontend, critic, verifier]
-stages: [brief, design_variants, variants, prototype, build, critique, verify]
-router_tokens: 280
+stages: [brief, design_variants, variants, prototype, polish, build, critique, verify]
+router_tokens: 260
 target_est_tokens: 9000
 when: ui_present
 source: ~/.gemini/config/skills/impeccable
+inline: true
 ---
 
-# Impeccable — Stage-Routed UI/UX Skill
+# Impeccable — Inline Craft Floor
 
-Single source of truth for UI/UX direction, prototyping, tokens, motion, critique, and audit.
+Commit 2–3 distinct visual worlds before building: different layout geometry, type pairing, color roles, density, and signature element — never recolored clones. Surface Mode and Style Dials from the brief are binding.
 
-> **Token guard:** Load **at most 1–2 files** from `<impeccable-base>/reference/` per run (files average 10–23 KB). Never load the full `reference/` folder.
+Verify: WCAG AA (>= 4.5:1 body, >= 3:1 large; tint secondary text from surface hue, never gray); one elevation (border OR offset+blur shadow); tight groups, generous separation; real copy at 360/768/1280 with zero overflow; loading/empty/error states; one authored motion moment.
 
-## Stage → Playbook Routing (Max 2 Files / Run)
+Refuse: same-size icon+heading+text card grids, nested cards, hero-metric template, eyebrow above heading, gradient text, decorative glass, side bar on rounded box, emoji/glyph icons, placeholder boxes/ellipses, Inter + #F5F5F5 + #10B981 + soft-shadow default, monospace as "technical" costume.
 
-| Role / Stage | Read Only (under `~/.gemini/config/skills/impeccable/reference/`) |
-|---|---|
-| `strategist` · `brief` | `shape.md` (add `init.md` only if no brief exists yet) |
-| `designer` · `variants` / `design_variants` | `new-work-world.md`, `generate.md` |
-| `designer` / `frontend` · `prototype` / `build` | `craft-floor.md` + **1** task playbook (`new-work.md` OR `extract.md` OR `animate.md` OR `harden.md`) |
-| `critic` · `critique` | `critique.md`, `critique-rubric.md` |
-| `verifier` · `verify` | `audit.md`, `adapt.md` |
-
-## Mode & Loom Integration
-- Declare surface mode in the Obsidian Design Brief: `Persuade` · `Operate` · `Read` · `Experience`.
-- On `variants` / `design_variants`, produce **2–3 distinct interactive directions** for Variant Explorer before downstream build.
-- Keep `caveman` for chat output; write full prose inside Obsidian Design Briefs, critiques, and code.
+Full playbooks (load max 2): `~/.gemini/config/skills/impeccable/reference/{new-work-world,generate,craft-floor}.md`.

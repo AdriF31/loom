@@ -375,8 +375,26 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 
 	switch node.Kind {
 	case "checkpoint":
-		// In Full Auto mode, skip intermediate design picks automatically (0 tokens) while keeping final human_signoff.
+		// In Full Auto mode, deterministically auto-pick the first exported direction (0 tokens)
+		// and record it as a resolved escalation so downstream packets carry the committed dials.
 		if m.Autonomy == "full" && node.ID == "human_pick" {
+			pick := autoPickDirection(m)
+			if pick != "" {
+				escID := c.nextID("ESC")
+				if err := c.Store.CreateEscalation(ctx, store.Escalation{
+					ID:        escID,
+					MissionID: m.ID,
+					TaskID:    t.ID,
+					Code:      "CHECKPOINT",
+					Prompt:    node.Prompt,
+					Status:    "open",
+				}); err == nil {
+					_, _ = c.Store.ResolveEscalation(ctx, escID, pick)
+				}
+				_ = c.Store.UpdateTaskStatus(ctx, t.ID, "done", "", false)
+				c.emit(ctx, m.ID, t.ID, "", "rule_transition", map[string]any{"node": node.ID, "outcome": "auto_picked_full_auto", "pick": pick})
+				return nil
+			}
 			_ = c.Store.UpdateTaskStatus(ctx, t.ID, "skipped", "", false)
 			c.emit(ctx, m.ID, t.ID, "", "rule_transition", map[string]any{"node": node.ID, "outcome": "skipped_full_auto"})
 			return nil
@@ -440,6 +458,7 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 		MissionID:   m.ID,
 		MissionGoal: m.Goal,
 		RootDir:     m.WorkspacePath,
+		VaultPath:   m.VaultPath,
 		RunnerKind:  activeRunner.Kind(),
 		Node:        node,
 		RolePrompt:  p.RolePrompts[node.Role],
@@ -647,6 +666,46 @@ func (c *Core) RetryTask(ctx context.Context, missionID, taskID string) error {
 		}
 	}
 	return fmt.Errorf("task %q not found in mission %q", taskID, missionID)
+}
+
+// autoPickDirection commits the first exported variant and the brief's Style Dials
+// so Full Auto runs keep one consistent visual world across prototype and polish.
+func autoPickDirection(m store.Mission) string {
+	vaultDir := m.VaultPath
+	if vaultDir == "" {
+		vaultDir = filepath.Join(m.WorkspacePath, "vault")
+	}
+	dir := filepath.Join(vaultDir, "30-design", m.ID+"-variants")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	name := ""
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name()))
+		if ext != ".png" && ext != ".html" {
+			continue
+		}
+		if name == "" || (!strings.HasPrefix(name, "variant-") && strings.HasPrefix(e.Name(), "variant-")) {
+			name = e.Name()
+		}
+	}
+	if name == "" {
+		return ""
+	}
+	brief, _ := os.ReadFile(filepath.Join(filepath.Dir(dir), m.ID+"-brief.md"))
+	d := vault.ExtractDirection(brief)
+	dials := d.StyleDials
+	if dials == "" && d.SurfaceMode != "" {
+		dials = "surface:" + d.SurfaceMode
+	}
+	if dials == "" {
+		dials = "committed-variant"
+	}
+	return fmt.Sprintf("picked=%s; dials=%s", name, dials)
 }
 
 func firstFailure(results []dag.GateResult) string {

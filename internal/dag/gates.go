@@ -211,26 +211,41 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 			}
 		}
 		found := 0
+		var roots []string
 		for _, rel := range ec.Writes {
 			p := resolveTarget(ec, rel)
-			entries, err := os.ReadDir(p)
-			if err != nil {
-				continue
-			}
-			for _, e := range entries {
-				if e.IsDir() {
-					continue
+			roots = append(roots, p)
+			_ = filepath.Walk(p, func(_ string, info os.FileInfo, err error) error {
+				if err != nil || info.IsDir() {
+					return nil
 				}
-				ext := strings.ToLower(filepath.Ext(e.Name()))
+				ext := strings.ToLower(filepath.Ext(info.Name()))
 				if ext == ".html" || ext == ".png" {
 					found++
 				}
-			}
+				return nil
+			})
 		}
 		if found < minCount {
-			return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("found %d html/png variants, need >= %d", found, minCount)}
+			return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("found %d html/png variants under %s, need >= %d", found, strings.Join(roots, ", "), minCount)}
 		}
 		return GateResult{Gate: gate, Passed: true}
+
+	case "distinct_variants":
+		minCount := 2
+		if arg != "" {
+			if n, err := strconv.Atoi(strings.TrimSpace(arg)); err == nil && n > 0 {
+				minCount = n
+			}
+		}
+		distinct, files, roots := collectVariantFingerprints(ec)
+		if distinct < minCount {
+			return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("found %d distinct variant layouts (%d files) under %s, need >= %d (recolored clones do not count)", distinct, files, strings.Join(roots, ", "), minCount)}
+		}
+		return GateResult{Gate: gate, Passed: true}
+
+	case "critique_fixes":
+		return checkCritiqueFixes(ec, arg)
 
 	case "cmd_exit_zero":
 		if strings.TrimSpace(arg) == "" {

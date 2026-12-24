@@ -1,9 +1,14 @@
 package dag_test
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"loom/internal/dag"
@@ -59,5 +64,125 @@ func TestNotIdenticalGate(t *testing.T) {
 	_, ok = dag.RunGates(context.Background(), []string{"not_identical:vault/30-design/{{mission}}-prototype.html"}, ec)
 	if !ok {
 		t.Fatalf("expected not_identical pass when polished differs from baseline")
+	}
+}
+
+func TestMinVariantsGate(t *testing.T) {
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "vault", "30-design", "MSN-1-variants")
+	ec := dag.EvalContext{
+		WorkspacePath: tmp,
+		VaultPath:     filepath.Join(tmp, "vault"),
+		MissionID:     "MSN-1",
+		Writes:        []string{"vault/30-design/{{mission}}-variants"},
+	}
+
+	res, ok := dag.RunGates(context.Background(), []string{"min_variants:2"}, ec)
+	if ok || len(res) != 1 {
+		t.Fatalf("expected min_variants failure on missing dir, got ok=%v res=%+v", ok, res)
+	}
+	if !strings.Contains(res[0].Reason, dir) {
+		t.Fatalf("expected actionable reason with target path, got %q", res[0].Reason)
+	}
+
+	_ = os.MkdirAll(filepath.Join(dir, "nested"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("ignore"), 0o644)
+	_, ok = dag.RunGates(context.Background(), []string{"min_variants:2"}, ec)
+	if ok {
+		t.Fatal("expected min_variants failure with no html/png artifacts")
+	}
+
+	_ = os.WriteFile(filepath.Join(dir, "nested", "variant-1.png"), []byte("png"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "variant-2.html"), []byte("html"), 0o644)
+	_, ok = dag.RunGates(context.Background(), []string{"min_variants:2"}, ec)
+	if !ok {
+		t.Fatal("expected min_variants pass with 2 png/html artifacts (including nested)")
+	}
+}
+
+func makeSplitPNG(vertical bool, light, dark color.RGBA) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 120, 120))
+	for y := 0; y < 120; y++ {
+		for x := 0; x < 120; x++ {
+			first := x < 60
+			if !vertical {
+				first = y < 60
+			}
+			if first {
+				img.Set(x, y, light)
+			} else {
+				img.Set(x, y, dark)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}
+
+func TestDistinctVariantsGate(t *testing.T) {
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "vault", "30-design", "MSN-1-variants")
+	_ = os.MkdirAll(dir, 0o755)
+	ec := dag.EvalContext{
+		WorkspacePath: tmp,
+		VaultPath:     filepath.Join(tmp, "vault"),
+		MissionID:     "MSN-1",
+		Writes:        []string{"vault/30-design/{{mission}}-variants"},
+	}
+
+	blueLight := color.RGBA{180, 210, 245, 255}
+	blueDark := color.RGBA{25, 55, 120, 255}
+	amberLight := color.RGBA{245, 210, 140, 255}
+	amberDark := color.RGBA{120, 60, 15, 255}
+
+	// Two recolored clones of the same vertical split must NOT count as distinct.
+	_ = os.WriteFile(filepath.Join(dir, "v1.png"), makeSplitPNG(true, blueLight, blueDark), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "v2-recolor.png"), makeSplitPNG(true, amberLight, amberDark), 0o644)
+	res, ok := dag.RunGates(context.Background(), []string{"distinct_variants:2"}, ec)
+	if ok || len(res) != 1 {
+		t.Fatalf("expected distinct_variants failure for recolored clones, got ok=%v res=%+v", ok, res)
+	}
+	if !strings.Contains(res[0].Reason, "found 1 distinct variant layouts") {
+		t.Fatalf("unexpected reason: %q", res[0].Reason)
+	}
+
+	// A genuinely different geometry (horizontal split) passes.
+	_ = os.WriteFile(filepath.Join(dir, "v3-split.png"), makeSplitPNG(false, blueLight, blueDark), 0o644)
+	_, ok = dag.RunGates(context.Background(), []string{"distinct_variants:2"}, ec)
+	if !ok {
+		t.Fatal("expected distinct_variants pass with 2 distinct layouts")
+	}
+}
+
+func TestCritiqueFixesGate(t *testing.T) {
+	tmp := t.TempDir()
+	vd := filepath.Join(tmp, "vault", "30-design")
+	_ = os.MkdirAll(vd, 0o755)
+	ec := dag.EvalContext{
+		WorkspacePath: tmp,
+		VaultPath:     filepath.Join(tmp, "vault"),
+		MissionID:     "MSN-1",
+		Writes:        []string{"vault/30-design/{{mission}}-polish.md"},
+	}
+	critique := "## PASS / FAIL Findings\n### ❌ FAIL: WCAG AA Contrast\n- gray too light\n### ❌ FAIL: Responsive Reflow (360 / 768 / 1280)\n- overflow on mobile\n"
+	_ = os.WriteFile(filepath.Join(vd, "MSN-1-critique.md"), []byte(critique), 0o644)
+	_ = os.WriteFile(filepath.Join(vd, "MSN-1-polish.md"), []byte("# Polish\nCosmetic spacing tweaks only.\n"), 0o644)
+
+	res, ok := dag.RunGates(context.Background(), []string{"critique_fixes"}, ec)
+	if ok || len(res) != 1 {
+		t.Fatalf("expected critique_fixes failure on report that ignores FAILs, got ok=%v res=%+v", ok, res)
+	}
+	if !strings.Contains(res[0].Reason, "WCAG AA Contrast") {
+		t.Fatalf("unexpected reason: %q", res[0].Reason)
+	}
+
+	polish := "# Polish\n### 1. WCAG AA Contrast\nRaised body text to 7:1.\n### 2. Responsive Reflow\nVerified 360 768 1280 breakpoints with zero overflow.\n"
+	_ = os.WriteFile(filepath.Join(vd, "MSN-1-polish.md"), []byte(polish), 0o644)
+	_, ok = dag.RunGates(context.Background(), []string{"critique_fixes"}, ec)
+	if !ok {
+		t.Fatal("expected critique_fixes pass when every FAIL item is addressed")
 	}
 }

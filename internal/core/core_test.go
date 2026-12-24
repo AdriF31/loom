@@ -110,3 +110,77 @@ func TestMissionFlowGatesAndSessionResume(t *testing.T) {
 		t.Fatalf("unexpected efficiency stats: %+v", stats)
 	}
 }
+
+func TestFullAutoAutoPickDirection(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	vd := filepath.Join(ws, "vault")
+	_ = os.MkdirAll(filepath.Join(vd, "30-design"), 0o755)
+
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	reg := &pack.Registry{
+		Skills: map[string]*pack.Skill{},
+		Packs: map[string]*pack.Pack{
+			"ui-test": {
+				ID: "ui-test", AutonomyDefault: "checkpoint-design",
+				Roles: map[string]pack.Role{"designer": {Summary: "Design"}},
+				Nodes: []pack.Node{
+					{ID: "brief", Role: "designer", Kind: "agent", Writes: []string{"vault/30-design/{{mission}}-brief.md"}, PostGates: []string{"file_exists"}},
+					{ID: "variants", Role: "designer", Kind: "agent", Writes: []string{"vault/30-design/{{mission}}-variants"}, PostGates: []string{"min_variants:2", "distinct_variants:2"}},
+					{ID: "human_pick", Kind: "checkpoint", DependsOn: []string{"variants"}},
+					{ID: "refine", Role: "designer", Kind: "agent", DependsOn: []string{"human_pick"}, Reads: []string{"vault/30-design/{{mission}}-brief.md"}, PostGates: []string{"file_exists"}},
+				},
+			},
+		},
+	}
+
+	var refinePacket string
+	fr := &runner.FakeRunner{
+		Fn: func(_ context.Context, req runner.RunRequest) runner.RunResponse {
+			switch {
+			case strings.Contains(req.TaskID, ":brief"):
+				brief := "---\nid: B1\ntype: brief\nsummary: \"Brief\"\n---\nSurface Mode: Operate\n\n## Style Dials\n- energy: calm\n- density: comfortable\n"
+				_ = os.WriteFile(filepath.Join(vd, "30-design", req.MissionID+"-brief.md"), []byte(brief), 0o644)
+			case strings.Contains(req.TaskID, ":variants"):
+				dir := filepath.Join(vd, "30-design", req.MissionID+"-variants")
+				_ = os.MkdirAll(dir, 0o755)
+				_ = os.WriteFile(filepath.Join(dir, "variant-a.html"), []byte("<div><section><style>display:grid;grid-template-columns:1fr 1fr</style></div>"), 0o644)
+				_ = os.WriteFile(filepath.Join(dir, "variant-b.html"), []byte("<div><section><article><style>display:flex;flex-direction:column</style></div>"), 0o644)
+			default:
+				refinePacket = req.Packet
+				_ = os.WriteFile(filepath.Join(vd, "30-design", req.MissionID+"-prototype.html"), []byte("<html></html>"), 0o644)
+			}
+			return runner.RunResponse{OK: true, CLISessionID: "sess-1", Output: "ok"}
+		},
+	}
+
+	c := core.New(st, reg, fr, ws, vd, nil)
+	m, err := c.CreateMission(ctx, core.CreateMissionInput{
+		Title: "Auto Pick", PackID: "ui-test", Goal: "Test", Autonomy: "full",
+	})
+	if err != nil {
+		t.Fatalf("CreateMission: %v", err)
+	}
+	for i := 1; i <= 4; i++ {
+		if err := c.TickMission(ctx, m.ID); err != nil {
+			t.Fatalf("tick %d: %v", i, err)
+		}
+	}
+	escs, _ := st.ListEscalations(ctx, m.ID)
+	if len(escs) != 1 || escs[0].Status != "resolved" || !strings.Contains(escs[0].Resolution, "picked=variant-a.html") {
+		t.Fatalf("expected auto-picked resolved escalation, got %+v", escs)
+	}
+	if !strings.Contains(escs[0].Resolution, "energy: calm") {
+		t.Fatalf("expected brief Style Dials in pick resolution, got %q", escs[0].Resolution)
+	}
+	for _, want := range []string{"## Approved Direction & Style Dials", "picked=variant-a.html", "## Committed Visual World (from Brief)", "Surface mode: Operate"} {
+		if !strings.Contains(refinePacket, want) {
+			t.Fatalf("refine packet missing %q", want)
+		}
+	}
+}

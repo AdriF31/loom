@@ -35,7 +35,7 @@ nodes:
     depends_on: [brief]
     reads: ["vault/30-design/{{mission}}-brief.md"]
     writes: ["vault/30-design/{{mission}}-variants"]
-    post_gates: ["min_variants:2"]
+    post_gates: ["min_variants:2", "distinct_variants:2"]
   - id: human_pick
     kind: checkpoint
     depends_on: [variants]

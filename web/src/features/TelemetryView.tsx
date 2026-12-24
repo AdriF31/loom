@@ -22,8 +22,27 @@ function fmtTok(n: number): string {
   return `${n}`;
 }
 
+function eventDetail(ev: LoomEvent): string {
+  const p = ev.payload ?? {};
+  if (p.detail != null) return String(p.detail);
+  if (p.reason != null) return String(p.reason);
+  if (p.err != null) return String(p.err);
+  if (Array.isArray(p.gates)) {
+    const failed = p.gates
+      .filter((g) => g && typeof g === 'object' && (g as { passed?: boolean }).passed === false)
+      .map((g) => {
+        const gate = g as { gate?: string; reason?: string };
+        return `${gate.gate ?? 'gate'}: ${gate.reason ?? 'failed'}`;
+      });
+    if (failed.length > 0) return failed.join('; ');
+  }
+  const outcome = p.outcome;
+  return outcome != null ? String(outcome) : '';
+}
+
 export const TelemetryView: React.FC<Props> = ({ detail, events, notes, liveMode }) => {
   const runs = detail.runs ?? [];
+  const failedTasks = (detail.tasks ?? []).filter((t) => t.status === 'failed' && t.last_error);
   const s = detail.efficiency;
   const [tab, setTab] = useState<'timeline' | 'tools' | 'decisions'>('timeline');
   const [history, setHistory] = useState<LoomEvent[]>([]);
@@ -113,6 +132,21 @@ export const TelemetryView: React.FC<Props> = ({ detail, events, notes, liveMode
         ))}
       </div>
 
+      {failedTasks.length > 0 && (
+        <div className="surface rounded-2xl p-4 space-y-2" style={{ border: '1px solid var(--signal-err)' }}>
+          <div className="font-display text-sm font-semibold" style={{ color: 'var(--signal-err)' }}>
+            Failed Tasks ({failedTasks.length})
+          </div>
+          {failedTasks.map((t) => (
+            <div key={t.id} className="text-xs font-mono break-all">
+              <span className="font-semibold">{t.node_id}</span>
+              <span style={{ color: 'var(--text-muted)' }}> · {t.id} · attempts {t.attempt_count}: </span>
+              {t.last_error}
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="surface rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-display text-sm font-semibold">
@@ -171,9 +205,9 @@ export const TelemetryView: React.FC<Props> = ({ detail, events, notes, liveMode
                     <span style={{ color: 'var(--text-muted)' }}>
                       {String(ev.payload?.node ?? ev.task_id ?? ev.mission_id)}
                     </span>
-                    {ev.payload?.detail != null && (
-                      <div className="text-[11px] opacity-85 truncate mt-0.5">
-                        {String(ev.payload.detail)}
+                    {eventDetail(ev) && (
+                      <div className="text-[11px] opacity-85 break-all mt-0.5">
+                        {eventDetail(ev)}
                       </div>
                     )}
                   </div>

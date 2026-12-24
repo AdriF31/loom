@@ -40,7 +40,7 @@ nodes:
     depends_on: [plan]
     reads: ["vault/40-specs/{{mission}}-spec.md"]
     writes: ["vault/30-design/{{mission}}-variants"]
-    post_gates: ["min_variants:2"]
+    post_gates: ["min_variants:2", "distinct_variants:2"]
   - id: human_pick
     kind: checkpoint
     depends_on: [design_variants]
@@ -60,7 +60,7 @@ nodes:
   - id: auto_gate
     kind: gate
     depends_on: [backend, frontend]
-    post_gates: ["file_exists:vault/40-specs/{{mission}}-spec.md", "min_variants:2"]
+    post_gates: ["file_exists:vault/40-specs/{{mission}}-spec.md", "min_variants:2", "distinct_variants:2"]
     writes: ["vault/30-design/{{mission}}-variants"]
   - id: verify
     role: verifier

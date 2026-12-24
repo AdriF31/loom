@@ -51,6 +51,7 @@ type Skill struct {
 	TargetEstTokens int      `yaml:"target_est_tokens" json:"target_est_tokens"`
 	When            string   `yaml:"when" json:"when"`
 	Source          string   `yaml:"source" json:"source"`
+	Inline          bool     `yaml:"inline" json:"inline"`
 	Body            string   `yaml:"-" json:"-"`
 	Path            string   `yaml:"-" json:"path"`
 }

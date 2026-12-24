@@ -66,3 +66,88 @@ func TestIndexAndOneHopContextPacket(t *testing.T) {
 		t.Fatalf("expected active skill market-synthesis in packet")
 	}
 }
+
+func TestPacketDirectoryOutputContract(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	pkt, err := vault.BuildContextPacket(ctx, st, vault.PacketRequest{
+		MissionID:   "MSN-1",
+		MissionGoal: "Create variant directions",
+		Node: pack.Node{
+			ID:        "variants",
+			Role:      "designer",
+			Writes:    []string{"vault/30-design/{{mission}}-variants"},
+			PostGates: []string{"min_variants:2"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildContextPacket: %v", err)
+	}
+	for _, want := range []string{
+		"Output Contract (Save to Disk Before Finishing)",
+		"vault/30-design/MSN-1-variants is a DIRECTORY",
+		"in-memory documents alone fail post-gates",
+		"at least N .html/.png files",
+	} {
+		if !strings.Contains(pkt.Markdown, want) {
+			t.Fatalf("packet missing output contract guidance %q", want)
+		}
+	}
+	if pkt.Bytes > vault.DefaultMaxPacketBytes {
+		t.Fatalf("packet exceeds budget: %d bytes", pkt.Bytes)
+	}
+}
+
+func TestPacketInjectsCommittedVisualWorld(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	tmp := t.TempDir()
+	vd := filepath.Join(tmp, "vault", "30-design")
+	_ = os.MkdirAll(vd, 0o755)
+	brief := "---\nid: B1\ntype: brief\nsummary: \"Brief\"\n---\nSurface Mode: Operate\n\n## Style Dials\n- energy: calm\n- density: comfortable\n- typography: humanist\n"
+	_ = os.WriteFile(filepath.Join(vd, "MSN-1-brief.md"), []byte(brief), 0o644)
+
+	d := vault.ExtractDirection([]byte(brief))
+	if d.SurfaceMode != "Operate" || !strings.Contains(d.StyleDials, "energy: calm") {
+		t.Fatalf("unexpected direction: %+v", d)
+	}
+
+	pkt, err := vault.BuildContextPacket(ctx, st, vault.PacketRequest{
+		MissionID:   "MSN-1",
+		MissionGoal: "Build prototype",
+		RootDir:     tmp,
+		VaultPath:   filepath.Join(tmp, "vault"),
+		Node: pack.Node{
+			ID:        "prototype",
+			Role:      "designer",
+			Reads:     []string{"vault/30-design/{{mission}}-brief.md"},
+			PostGates: []string{"file_exists"},
+		},
+		Skills: []*pack.Skill{
+			{ID: "impeccable", Source: "~/.gemini/config/skills/impeccable", Inline: true, Path: "skills/impeccable/SKILL.md", Body: "# Impeccable craft floor\nRefuse generic card grids."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildContextPacket: %v", err)
+	}
+	for _, want := range []string{
+		"## Committed Visual World (from Brief)",
+		"- Surface mode: Operate",
+		"energy: calm",
+		"Impeccable craft floor",
+	} {
+		if !strings.Contains(pkt.Markdown, want) {
+			t.Fatalf("packet missing %q", want)
+		}
+	}
+}

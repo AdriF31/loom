@@ -34,6 +34,7 @@ type PacketRequest struct {
 	MissionID   string
 	MissionGoal string
 	RootDir     string
+	VaultPath   string
 	RunnerKind  string
 	Node        pack.Node
 	RolePrompt  string
@@ -42,6 +43,37 @@ type PacketRequest struct {
 	LastError   string
 	UserPick    string
 	MaxBytes    int
+}
+
+// Direction holds the binding surface mode and Style Dials declared in a design brief.
+type Direction struct {
+	SurfaceMode string
+	StyleDials  string
+}
+
+// ExtractDirection reads Surface Mode and the ## Style Dials bullets from a brief.
+func ExtractDirection(raw []byte) Direction {
+	var d Direction
+	var dials []string
+	inDials := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "## ") {
+			inDials = strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(line, "## ")), "Style Dials")
+			continue
+		}
+		if strings.HasPrefix(line, "Surface Mode:") && d.SurfaceMode == "" {
+			d.SurfaceMode = strings.TrimSpace(strings.TrimPrefix(line, "Surface Mode:"))
+		}
+		if inDials && strings.HasPrefix(line, "- ") {
+			dials = append(dials, strings.TrimSpace(strings.TrimPrefix(line, "- ")))
+		}
+	}
+	d.StyleDials = strings.Join(dials, "; ")
+	if len(d.StyleDials) > 360 {
+		d.StyleDials = d.StyleDials[:357] + "..."
+	}
+	return d
 }
 
 type PacketResult struct {
@@ -205,6 +237,17 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		sb.WriteString("\n\n")
 	}
 
+	if dir := briefDirection(req); dir.SurfaceMode != "" || dir.StyleDials != "" {
+		sb.WriteString("## Committed Visual World (from Brief)\n")
+		if dir.SurfaceMode != "" {
+			fmt.Fprintf(&sb, "- Surface mode: %s\n", dir.SurfaceMode)
+		}
+		if dir.StyleDials != "" {
+			fmt.Fprintf(&sb, "- Style Dials: %s\n", dir.StyleDials)
+		}
+		sb.WriteString("- Binding across variants, prototype, and polish; never fall back to generic defaults.\n\n")
+	}
+
 	if le := strings.TrimSpace(req.LastError); le != "" {
 		sb.WriteString("## Previous Failure (Fix This)\n")
 		sb.WriteString(le)
@@ -224,20 +267,20 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		sb.WriteString("\n")
 	}
 
-	if len(req.Node.Reads) > 0 || len(req.Node.Writes) > 0 {
-		expand := func(list []string) []string {
-			out := make([]string, len(list))
-			for i, p := range list {
-				out[i] = strings.ReplaceAll(p, "{{mission}}", req.MissionID)
-			}
-			return out
+	expand := func(list []string) []string {
+		out := make([]string, len(list))
+		for i, p := range list {
+			out[i] = strings.ReplaceAll(p, "{{mission}}", req.MissionID)
 		}
+		return out
+	}
+	expandedWrites := expand(req.Node.Writes)
+	if len(req.Node.Reads) > 0 || len(expandedWrites) > 0 {
 		sb.WriteString("## Target Files\n")
 		if len(req.Node.Reads) > 0 {
 			fmt.Fprintf(&sb, "- Read: %s\n", strings.Join(expand(req.Node.Reads), ", "))
 		}
-		if len(req.Node.Writes) > 0 {
-			expandedWrites := expand(req.Node.Writes)
+		if len(expandedWrites) > 0 {
 			fmt.Fprintf(&sb, "- Write: %s\n", strings.Join(expandedWrites, ", "))
 			for _, w := range expandedWrites {
 				if tpl := templateForWrite(w); tpl != "" {
@@ -249,6 +292,20 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		sb.WriteString("\n")
 	}
 
+	// Deterministic output contract: agents using in-memory MCP documents often
+	// finish with zero files on disk unless the target path is spelled out.
+	if len(expandedWrites) > 0 {
+		sb.WriteString("## Output Contract (Save to Disk Before Finishing)\n")
+		for _, w := range expandedWrites {
+			if filepath.Ext(w) == "" {
+				fmt.Fprintf(&sb, "- %s is a DIRECTORY: create it and save output files directly inside it.\n", w)
+			} else {
+				fmt.Fprintf(&sb, "- %s is a FILE: write it with that exact path.\n", w)
+			}
+		}
+		sb.WriteString("- Persist artifacts with file/save/export tools; in-memory documents alone fail post-gates.\n\n")
+	}
+
 	var skillsUsed []string
 	if len(req.Skills) > 0 {
 		sb.WriteString("## Active Skills\n")
@@ -256,8 +313,8 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 			skillsUsed = append(skillsUsed, sk.ID)
 			resolvedPath := pack.ResolveSkillPath(req.RootDir, req.RunnerKind, sk)
 			line := fmt.Sprintf("- %s: %s\n", sk.ID, resolvedPath)
-			if sk.Source == "local" && sb.Len()+len(sk.Body)+64 < maxBytes {
-				line = fmt.Sprintf("### %s\n%s\n", sk.ID, sk.Body)
+			if (sk.Inline || sk.Source == "local") && sk.Body != "" && sb.Len()+len(sk.Body)+64 < maxBytes {
+				line = fmt.Sprintf("### %s (%s)\n%s\n", sk.ID, resolvedPath, sk.Body)
 			}
 			sb.WriteString(line)
 		}
@@ -270,6 +327,15 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 			fmt.Fprintf(&sb, "- %s\n", g)
 			if g == "frontmatter_valid" {
 				sb.WriteString("  (YAML frontmatter required: id, type, mission, status, summary <= 160 chars, links)\n")
+			}
+			if strings.HasPrefix(g, "min_variants") {
+				sb.WriteString("  (at least N .html/.png files under the Write directory)\n")
+			}
+			if strings.HasPrefix(g, "distinct_variants") {
+				sb.WriteString("  (at least N structurally distinct layouts; recolored clones fail)\n")
+			}
+			if g == "critique_fixes" {
+				sb.WriteString("  (polish report must address every FAIL item from the critique)\n")
 			}
 		}
 		sb.WriteString("\n")
@@ -287,6 +353,28 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		SkillsUsed:  skillsUsed,
 		LinkedNotes: linkedOrder,
 	}, nil
+}
+
+func briefDirection(req PacketRequest) Direction {
+	for _, rel := range req.Node.Reads {
+		rel = strings.ReplaceAll(rel, "{{mission}}", req.MissionID)
+		low := strings.ToLower(rel)
+		if !strings.HasSuffix(low, ".md") || (!strings.Contains(low, "brief") && !strings.Contains(low, "30-design")) {
+			continue
+		}
+		resolved := filepath.Join(req.RootDir, rel)
+		if strings.HasPrefix(rel, "vault/") && req.VaultPath != "" {
+			resolved = filepath.Join(req.VaultPath, strings.TrimPrefix(rel, "vault/"))
+		}
+		raw, err := os.ReadFile(resolved)
+		if err != nil {
+			continue
+		}
+		if d := ExtractDirection(raw); d.SurfaceMode != "" || d.StyleDials != "" {
+			return d
+		}
+	}
+	return Direction{}
 }
 
 func templateForWrite(path string) string {
