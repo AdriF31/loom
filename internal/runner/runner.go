@@ -149,12 +149,16 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 	close(watchDone)
 
 	err := cmd.Wait()
+	out := strings.TrimSpace(strings.Join(outLines, "\n"))
 	if timedOutIdle.Load() {
-		// Treat idle hang after activity as ok so post-gates verify whether artifacts were saved.
-		err = nil
+		if len(out) < 400 {
+			err = fmt.Errorf("idle timeout after %s with minimal output (%d bytes)", DefaultIdleTimeout, len(out))
+		} else {
+			// Real activity happened before a lingering MCP stdio child held the CLI open; let post-gates verify saved artifacts.
+			err = nil
+		}
 	}
 	dur := time.Since(start)
-	out := strings.TrimSpace(strings.Join(outLines, "\n"))
 	resp := RunResponse{
 		OK:           err == nil,
 		ExitCode:     0,
