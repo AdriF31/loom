@@ -292,7 +292,9 @@ func requiredSections(noteType, baseName string) []string {
 	low := strings.ToLower(baseName)
 	switch {
 	case noteType == "brief" || strings.Contains(low, "brief"):
-		return []string{"## Audience", "## User Flows", "## Style Dials"}
+		// Surface Mode, Style Dials, Signature Element, and Anti-Patterns are
+		// the minimum required to prevent generic slop output downstream.
+		return []string{"## Audience", "## User Flows", "## Style Dials", "## Signature Element", "## Anti-Patterns"}
 	case noteType == "decision" || strings.Contains(low, "decision"):
 		return []string{"## Context", "## Options Considered", "## Chosen Option"}
 	case noteType == "spec" && strings.Contains(low, "spec"):
@@ -302,7 +304,9 @@ func requiredSections(noteType, baseName string) []string {
 	case strings.Contains(low, "-qa.md"):
 		return []string{"## Commands Run", "## Verdict"}
 	case strings.Contains(low, "critique"):
-		return []string{"## PASS / FAIL", "## Accessibility"}
+		// Each section maps to a distinct quality dimension so critic cannot
+		// collapse all findings into one generic PASS/FAIL block.
+		return []string{"## Accessibility", "## Responsive", "## Motion", "## Copy", "## Craft"}
 	default:
 		return nil
 	}

@@ -328,6 +328,10 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 			if g == "frontmatter_valid" {
 				sb.WriteString("  (YAML frontmatter required: id, type, mission, status, summary <= 160 chars, links)\n")
 			}
+			if g == "sections_valid" {
+				sb.WriteString("  (brief requires: ## Audience, ## User Flows, ## Style Dials, ## Signature Element, ## Anti-Patterns)\n")
+				sb.WriteString("  (critique requires: ## Accessibility, ## Responsive, ## Motion, ## Copy, ## Craft)\n")
+			}
 			if strings.HasPrefix(g, "min_variants") {
 				sb.WriteString("  (at least N .html/.png files under the Write directory)\n")
 			}

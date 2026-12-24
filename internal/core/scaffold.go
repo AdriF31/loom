@@ -41,11 +41,13 @@ tags: [design]
 
 # Design Brief
 
-**Surface Mode:** Persuade | Operate | Read | Experience
+Surface Mode: Persuade | Operate | Read | Experience
 
-## Audience & Primary Job
+## Audience
+_Who uses this and what is their primary job-to-be-done?_
 
-## User Flows & State Matrix
+## User Flows
+_Key screens/states the design must cover, with entry and exit conditions._
 
 ## Style Dials
 - energy: balanced
@@ -53,6 +55,12 @@ tags: [design]
 - motion: tactile
 - typography: geometric
 - palette_mode: dark-studio
+
+## Signature Element
+_One visual detail unique to this product that cannot appear in a generic template (e.g. "a live waveform in the nav", "drag-to-reorder rows with a rubber-band spring"). Be specific._
+
+## Anti-Patterns
+_What must never appear in this design (e.g. "no hero-metric cards", "no gradient text", "no purple brand color", "no monospace as decoration"). Be specific to this project._
 `,
 	"research.md": `---
 id: RES-001
@@ -102,11 +110,20 @@ tags: [critique]
 
 # Design Critique
 
-## PASS / FAIL Findings
+## Accessibility
+_WCAG AA: body contrast >= 4.5:1, large text >= 3:1, focus visible, no color-only state. Mark each finding ❌ FAIL or ✅ PASS._
 
-## Accessibility & Responsive Check (360 / 768 / 1280)
+## Responsive
+_Inspect at 360 / 768 / 1280 px: overflow, truncation, tap targets >= 44px, layout collapse. Mark each ❌ FAIL or ✅ PASS._
 
-## Fixes Required
+## Motion
+_Transitions intentional and reduced-motion respected; no infinite loops, no layout jank. Mark each ❌ FAIL or ✅ PASS._
+
+## Copy
+_No lorem ipsum, placeholder text, or generic labels ("Welcome back, User!"). Copy matches the product's voice and surface mode. Mark each ❌ FAIL or ✅ PASS._
+
+## Craft
+_No slop patterns (card-grid default, gradient text, decorative glass, nested cards, emoji icons). Signature element present. Mark each ❌ FAIL or ✅ PASS._
 `,
 	"qa-report.md": `---
 id: QA-001

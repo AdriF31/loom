@@ -32,12 +32,55 @@ func TestSectionsValidGate(t *testing.T) {
 		t.Fatalf("expected sections_valid failure, got ok=%v res=%+v", ok, res)
 	}
 
-	// Complete brief passes.
-	valid := "---\nid: B1\ntype: brief\nsummary: \"Short\"\n---\n# Brief\n\n## Audience & Primary Job\n\n## User Flows & State Matrix\n\n## Style Dials\n"
+	// Complete brief with all required sections passes.
+	valid := "---\nid: B1\ntype: brief\nsummary: \"Short\"\n---\n# Brief\n\n## Audience\n\n## User Flows\n\n## Style Dials\n- energy: calm\n\n## Signature Element\nLive waveform in the nav.\n\n## Anti-Patterns\nNo hero-metric cards.\n"
 	_ = os.WriteFile(briefPath, []byte(valid), 0o644)
 	_, ok = dag.RunGates(context.Background(), []string{"sections_valid"}, ec)
 	if !ok {
 		t.Fatalf("expected sections_valid pass for complete brief")
+	}
+
+	// Brief missing Signature Element fails.
+	missing := "---\nid: B1\ntype: brief\nsummary: \"Short\"\n---\n# Brief\n\n## Audience\n\n## User Flows\n\n## Style Dials\n- energy: calm\n"
+	_ = os.WriteFile(briefPath, []byte(missing), 0o644)
+	res, ok = dag.RunGates(context.Background(), []string{"sections_valid"}, ec)
+	if ok {
+		t.Fatalf("expected sections_valid failure when Signature Element missing")
+	}
+	if !strings.Contains(res[0].Reason, "Signature Element") {
+		t.Fatalf("expected reason to mention Signature Element, got %q", res[0].Reason)
+	}
+}
+
+func TestCritiqueSectionsValid(t *testing.T) {
+	tmp := t.TempDir()
+	critPath := filepath.Join(tmp, "vault", "30-design", "MSN-1-critique.md")
+	_ = os.MkdirAll(filepath.Dir(critPath), 0o755)
+
+	ec := dag.EvalContext{
+		WorkspacePath: tmp,
+		VaultPath:     filepath.Join(tmp, "vault"),
+		MissionID:     "MSN-1",
+		Writes:        []string{"vault/30-design/{{mission}}-critique.md"},
+	}
+
+	// Critique with all 5 required sections passes.
+	full := "---\nid: C1\ntype: critique\nsummary: \"Critique\"\n---\n## Accessibility\n✅\n## Responsive\n✅\n## Motion\n✅\n## Copy\n✅\n## Craft\n✅\n"
+	_ = os.WriteFile(critPath, []byte(full), 0o644)
+	_, ok := dag.RunGates(context.Background(), []string{"sections_valid"}, ec)
+	if !ok {
+		t.Fatalf("expected sections_valid pass for complete critique")
+	}
+
+	// Critique missing Motion section fails.
+	partial := "---\nid: C1\ntype: critique\nsummary: \"Critique\"\n---\n## Accessibility\n✅\n## Responsive\n✅\n## Copy\n✅\n## Craft\n✅\n"
+	_ = os.WriteFile(critPath, []byte(partial), 0o644)
+	res, ok := dag.RunGates(context.Background(), []string{"sections_valid"}, ec)
+	if ok {
+		t.Fatalf("expected sections_valid failure when Motion section missing")
+	}
+	if !strings.Contains(res[0].Reason, "Motion") {
+		t.Fatalf("expected reason to mention Motion, got %q", res[0].Reason)
 	}
 }
 
