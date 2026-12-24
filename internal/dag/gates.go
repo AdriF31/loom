@@ -92,13 +92,14 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 			return GateResult{Gate: gate, Passed: true}
 		}
 		for _, rel := range targets {
+			display := strings.ReplaceAll(rel, "{{mission}}", ec.MissionID)
 			p := resolveTarget(ec, rel)
 			info, err := os.Stat(p)
 			if err != nil {
-				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("missing %s", rel)}
+				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("missing %s", display)}
 			}
 			if !info.IsDir() && info.Size() == 0 {
-				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("empty file %s", rel)}
+				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("empty file %s", display)}
 			}
 		}
 		return GateResult{Gate: gate, Passed: true}
@@ -108,17 +109,18 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 			if !strings.HasSuffix(strings.ToLower(rel), ".md") {
 				continue
 			}
+			display := strings.ReplaceAll(rel, "{{mission}}", ec.MissionID)
 			p := resolveTarget(ec, rel)
 			raw, err := os.ReadFile(p)
 			if err != nil {
-				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("read %s: %v", rel, err)}
+				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("read %s: %v", display, err)}
 			}
 			n, _, err := vault.ParseNote(p, raw)
 			if err != nil {
 				return GateResult{Gate: gate, Passed: false, Reason: err.Error()}
 			}
 			if n.Type == "" || n.Summary == "" {
-				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("%s missing type or summary in frontmatter", rel)}
+				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("%s missing type or summary in frontmatter", display)}
 			}
 		}
 		return GateResult{Gate: gate, Passed: true}
@@ -128,10 +130,11 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 			if !strings.HasSuffix(strings.ToLower(rel), ".md") {
 				continue
 			}
+			display := strings.ReplaceAll(rel, "{{mission}}", ec.MissionID)
 			p := resolveTarget(ec, rel)
 			raw, err := os.ReadFile(p)
 			if err != nil {
-				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("read %s: %v", rel, err)}
+				return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("read %s: %v", display, err)}
 			}
 			n, body, err := vault.ParseNote(p, raw)
 			if err != nil {
@@ -141,7 +144,7 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 			lowerBody := strings.ToLower(body)
 			for _, heading := range req {
 				if !strings.Contains(lowerBody, strings.ToLower(heading)) {
-					return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("%s missing required section %q", rel, heading)}
+					return GateResult{Gate: gate, Passed: false, Reason: fmt.Sprintf("%s missing required section %q", display, heading)}
 				}
 			}
 		}
