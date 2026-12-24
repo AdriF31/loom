@@ -1,0 +1,32 @@
+# Compiled Go binaries
+/bin/
+*.exe
+*.out
+
+# Local runtime state & SQLite databases
+/.loom/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Node & Vite build artifacts
+/web/node_modules/
+/web/dist/
+/web/.vite/
+
+# Synced local skill symlinks (recreate via ./scripts/sync-skills.sh)
+/.kiro/skills/
+/.agents/skills/
+/.claude/skills/
+
+# Machine-local MCP configs
+/.kiro/settings/mcp.json
+/.mcp.json
+/.gemini/mcp_config.json
+
+# Environment & OS files
+.env
+.env.*
+!.env.example
+.DS_Store
