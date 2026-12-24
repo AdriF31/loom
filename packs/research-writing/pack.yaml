@@ -1,0 +1,78 @@
+id: research-writing
+title: Research & Writing
+description: Parallel sourced research into atomic Obsidian notes, outline, drafting, fact-check, and humanized polish.
+autonomy_default: full
+roles:
+  editor:
+    summary: Define research scope, questions, and structured outline.
+    skills: [research-sourcing, humanizer, caveman]
+    write_scopes: ["vault/40-specs/**"]
+  researcher:
+    summary: Gather primary sources and distill atomic Obsidian notes with citations.
+    skills: [research-sourcing, caveman]
+    write_scopes: ["vault/20-research/**"]
+  writer:
+    summary: Draft and polish clear, natural prose from linked atomic notes.
+    skills: [humanizer, caveman]
+    write_scopes: ["vault/20-research/**"]
+  checker:
+    summary: Verify claims, citations, wikilinks, and remove substance bloat.
+    skills: [research-sourcing, antislop-gate, caveman]
+    write_scopes: ["vault/20-research/**"]
+nodes:
+  - id: scope
+    role: editor
+    tier: standard
+    reads: ["vault/10-missions/PROJECT.md"]
+    writes: ["vault/40-specs/{{mission}}-scope.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: gather_primary
+    role: researcher
+    tier: standard
+    depends_on: [scope]
+    reads: ["vault/40-specs/{{mission}}-scope.md"]
+    writes: ["vault/20-research/{{mission}}-primary.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: gather_counterpoints
+    role: researcher
+    tier: standard
+    depends_on: [scope]
+    reads: ["vault/40-specs/{{mission}}-scope.md"]
+    writes: ["vault/20-research/{{mission}}-counterpoints.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: cite_check
+    kind: gate
+    depends_on: [gather_primary, gather_counterpoints]
+    post_gates: ["wikilinks_valid"]
+  - id: outline
+    role: editor
+    tier: fast
+    depends_on: [cite_check]
+    reads: ["vault/40-specs/{{mission}}-scope.md", "vault/20-research/{{mission}}-primary.md", "vault/20-research/{{mission}}-counterpoints.md"]
+    writes: ["vault/40-specs/{{mission}}-outline.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: draft
+    role: writer
+    tier: standard
+    depends_on: [outline]
+    reads: ["vault/40-specs/{{mission}}-outline.md", "vault/20-research/{{mission}}-primary.md", "vault/20-research/{{mission}}-counterpoints.md"]
+    writes: ["vault/20-research/{{mission}}-draft.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: fact_check
+    role: checker
+    tier: deep
+    depends_on: [draft]
+    reads: ["vault/20-research/{{mission}}-draft.md", "vault/20-research/{{mission}}-primary.md"]
+    writes: ["vault/20-research/{{mission}}-factcheck.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: polish
+    role: writer
+    tier: standard
+    depends_on: [fact_check]
+    reads: ["vault/20-research/{{mission}}-draft.md", "vault/20-research/{{mission}}-factcheck.md"]
+    writes: ["vault/20-research/{{mission}}-final.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: human_signoff
+    kind: checkpoint
+    depends_on: [polish]
+    prompt: "Final review: read the polished article in Outputs/Vault tab, then Approve or leave feedback."

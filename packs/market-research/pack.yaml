@@ -1,0 +1,78 @@
+id: market-research
+title: Market Research & Intelligence
+description: Parallel competitor/pricing/audience sweeps synthesized into evidence-backed strategy briefs.
+autonomy_default: full
+roles:
+  analyst-lead:
+    summary: Frame market questions and synthesize triangulated insights and risks.
+    skills: [market-synthesis, research-sourcing, caveman]
+    write_scopes: ["vault/40-specs/**"]
+  scout:
+    summary: Collect sourced competitor, pricing, and user-sentiment signals in parallel.
+    skills: [market-synthesis, research-sourcing, caveman]
+    write_scopes: ["vault/20-research/**"]
+  checker:
+    summary: Audit citations, assumptions, and remove vendor hype/bloat.
+    skills: [research-sourcing, antislop-gate, caveman]
+    write_scopes: ["vault/20-research/**"]
+  strategist:
+    summary: Deliver executive brief and comparison matrix grounded in evidence.
+    skills: [market-synthesis, humanizer, caveman]
+    write_scopes: ["vault/20-research/**"]
+nodes:
+  - id: questions
+    role: analyst-lead
+    tier: standard
+    reads: ["vault/10-missions/PROJECT.md"]
+    writes: ["vault/40-specs/{{mission}}-questions.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: competitors
+    role: scout
+    tier: standard
+    depends_on: [questions]
+    reads: ["vault/40-specs/{{mission}}-questions.md"]
+    writes: ["vault/20-research/{{mission}}-competitors.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: pricing
+    role: scout
+    tier: standard
+    depends_on: [questions]
+    reads: ["vault/40-specs/{{mission}}-questions.md"]
+    writes: ["vault/20-research/{{mission}}-pricing.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: audience
+    role: scout
+    tier: standard
+    depends_on: [questions]
+    reads: ["vault/40-specs/{{mission}}-questions.md"]
+    writes: ["vault/20-research/{{mission}}-audience.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: matrix_check
+    kind: gate
+    depends_on: [competitors, pricing, audience]
+    post_gates: ["wikilinks_valid"]
+  - id: synthesis
+    role: analyst-lead
+    tier: deep
+    depends_on: [matrix_check]
+    reads: ["vault/20-research/{{mission}}-competitors.md", "vault/20-research/{{mission}}-pricing.md", "vault/20-research/{{mission}}-audience.md"]
+    writes: ["vault/40-specs/{{mission}}-synthesis.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: fact_check
+    role: checker
+    tier: deep
+    depends_on: [synthesis]
+    reads: ["vault/40-specs/{{mission}}-synthesis.md"]
+    writes: ["vault/20-research/{{mission}}-factcheck.md"]
+    post_gates: ["file_exists", "frontmatter_valid"]
+  - id: report
+    role: strategist
+    tier: deep
+    depends_on: [fact_check]
+    reads: ["vault/40-specs/{{mission}}-synthesis.md", "vault/20-research/{{mission}}-factcheck.md"]
+    writes: ["vault/20-research/{{mission}}-report.md"]
+    post_gates: ["file_exists", "frontmatter_valid", "sections_valid"]
+  - id: human_signoff
+    kind: checkpoint
+    depends_on: [report]
+    prompt: "Final review: check the executive market report & matrix in Outputs tab, then Approve or leave feedback."

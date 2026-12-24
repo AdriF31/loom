@@ -1,0 +1,82 @@
+id: software-engineering
+title: Software Engineering
+description: Spec-first, parallel worktree build, 0-token automated gates, and independent verification.
+autonomy_default: checkpoint-design
+roles:
+  architect:
+    summary: Plan goal, write atomic spec + contract, and record decisions in one batched run.
+    skills: [prod-backend, security-baseline, ponytail, caveman]
+    write_scopes: ["vault/40-specs/**", "vault/50-decisions/**"]
+  designer:
+    summary: Create 2-3 distinct UI directions using FigCraft headless MCP (design.figcraft + PNG/HTML previews) via Impeccable.
+    skills: [figcraft-headless, impeccable, caveman]
+    write_scopes: ["vault/30-design/**"]
+  backend:
+    summary: Implement API, services, migrations, and tests in isolated git worktree.
+    skills: [prod-backend, security-baseline, testing-tdd, systematic-debugging, antislop-gate, ponytail, caveman]
+    write_scopes: ["backend/**", "internal/**", "cmd/**", "tests/**"]
+  frontend:
+    summary: Implement modern UI following approved FigCraft variant, tokens, and tests.
+    skills: [prod-frontend, figcraft-headless, impeccable, security-baseline, testing-tdd, systematic-debugging, antislop-gate, ponytail, caveman]
+    write_scopes: ["frontend/**", "web/**"]
+  verifier:
+    summary: Independently verify diff, tests, security, and UI states.
+    skills: [verification-before-completion, prod-backend, prod-frontend, security-baseline, testing-tdd, antislop-gate, ponytail, caveman]
+    write_scopes: ["vault/40-specs/**"]
+  tech-writer:
+    summary: Write clear end-user docs, quickstart, and FAQ grounded in the verified spec and QA report.
+    skills: [humanizer, caveman]
+    write_scopes: ["docs/user/**"]
+nodes:
+  - id: plan
+    role: architect
+    tier: deep
+    reads: ["vault/10-missions/PROJECT.md"]
+    writes: ["vault/40-specs/{{mission}}-spec.md"]
+    post_gates: ["file_exists", "frontmatter_valid", "sections_valid"]
+  - id: design_variants
+    role: designer
+    tier: deep
+    depends_on: [plan]
+    reads: ["vault/40-specs/{{mission}}-spec.md"]
+    writes: ["vault/30-design/{{mission}}-variants"]
+    post_gates: ["min_variants:2"]
+  - id: human_pick
+    kind: checkpoint
+    depends_on: [design_variants]
+    prompt: "Pick a design direction or mix tokens in Variant Explorer before coding starts."
+  - id: backend
+    role: backend
+    tier: standard
+    depends_on: [plan]
+    reads: ["vault/40-specs/{{mission}}-spec.md"]
+    worktree: true
+  - id: frontend
+    role: frontend
+    tier: standard
+    depends_on: [human_pick]
+    reads: ["vault/40-specs/{{mission}}-spec.md", "vault/30-design/{{mission}}-variants"]
+    worktree: true
+  - id: auto_gate
+    kind: gate
+    depends_on: [backend, frontend]
+    post_gates: ["file_exists:vault/40-specs/{{mission}}-spec.md", "min_variants:2"]
+    writes: ["vault/30-design/{{mission}}-variants"]
+  - id: verify
+    role: verifier
+    tier: deep
+    depends_on: [auto_gate]
+    reads: ["vault/40-specs/{{mission}}-spec.md", "vault/30-design/{{mission}}-variants"]
+    writes: ["vault/40-specs/{{mission}}-qa.md"]
+    post_gates: ["file_exists", "frontmatter_valid", "sections_valid"]
+  - id: user_docs
+    role: tech-writer
+    tier: fast
+    depends_on: [verify]
+    reads: ["vault/40-specs/{{mission}}-spec.md", "vault/40-specs/{{mission}}-qa.md"]
+    writes: ["docs/user/{{mission}}-guide.md"]
+    post_gates: ["file_exists"]
+  - id: human_signoff
+    kind: checkpoint
+    depends_on: [user_docs]
+    prompt: "Final review: check Outputs tab (design, docs, code) then Approve or leave critique notes."
