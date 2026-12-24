@@ -17,8 +17,8 @@ Loom is engineered around four core principles:
 ## Quick Start
 
 ```bash
-# 1. Sync public skills (26 skills → .kiro/skills, .agents/skills, .claude/skills)
-./scripts/sync-skills.sh
+# 1. Install missing public skills & symlink into .kiro, .agents, and .claude
+./scripts/install-skills.sh
 
 # 2. Build web workbench
 cd web && npm install && npm run build && cd ..
