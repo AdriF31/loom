@@ -45,6 +45,8 @@ type Core struct {
 	stateMu sync.RWMutex
 	paused  bool
 
+	inFlight sync.Map // missionID -> struct{} prevents overlapping ticks in StartLoop
+
 	subMu sync.RWMutex
 	subs  map[chan store.Event]struct{}
 	seqMu sync.Mutex
@@ -155,7 +157,11 @@ func (c *Core) StartLoop(ctx context.Context, interval time.Duration) {
 					}
 				}
 				mID := m.ID
+				if _, busy := c.inFlight.LoadOrStore(mID, struct{}{}); busy {
+					continue
+				}
 				go func() {
+					defer c.inFlight.Delete(mID)
 					if err := c.TickMission(ctx, mID); err != nil {
 						c.Logger.Warn("background tick failed", "mission", mID, "err", err)
 					}
@@ -378,10 +384,16 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 
 	switch node.Kind {
 	case "checkpoint":
+		// Feature missions (BL-002+) reuse the locked DESIGN_SYSTEM.md (0 tokens) instead of re-picking.
+		if m.PackID == "ui-ux-design" && node.ID == "human_pick" && HasDesignSystem(m.VaultPath) {
+			_ = c.Store.UpdateTaskStatus(ctx, t.ID, "skipped", "", false)
+			c.emit(ctx, m.ID, t.ID, "", "rule_transition", map[string]any{"node": node.ID, "outcome": "skipped_design_system_locked"})
+			return nil
+		}
 		// In Full Auto mode, deterministically auto-pick the first exported direction (0 tokens)
 		// and record it as a resolved escalation so downstream packets carry the committed dials.
 		if m.Autonomy == "full" && node.ID == "human_pick" {
-			pick := autoPickDirection(m)
+			pick := c.autoPickDirectionSmart(ctx, m)
 			if pick != "" {
 				escID := c.nextID("ESC")
 				if err := c.Store.CreateEscalation(ctx, store.Escalation{
@@ -434,6 +446,14 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 		return nil
 	}
 
+	// Feature missions (BL-002+) inherit the locked DESIGN_SYSTEM.md from BL-001 and skip
+	// re-exploring 3 visual worlds (saves ~40-50% tokens and prevents visual drift).
+	if m.PackID == "ui-ux-design" && node.ID == "variants" && HasDesignSystem(m.VaultPath) {
+		_ = c.Store.UpdateTaskStatus(ctx, t.ID, "skipped", "", false)
+		c.emit(ctx, m.ID, t.ID, "", "rule_transition", map[string]any{"node": node.ID, "outcome": "skipped_design_system_locked"})
+		return nil
+	}
+
 	// Agent node: pre-gates (0 tokens).
 	if len(node.PreGates) > 0 {
 		results, ok := dag.RunGates(ctx, node.PreGates, ec)
@@ -453,6 +473,13 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 				userPick = e.Resolution
 				break
 			}
+		}
+	}
+	// Opportunistically capture 360/768/1280 screenshots (0 tokens) before critique
+	// so the critic inspects rendered pixels when a headless browser is installed.
+	if node.ID == "critique" {
+		if n := CapturePrototypeScreenshots(ctx, m.VaultPath, m.ID); n > 0 {
+			c.emit(ctx, m.ID, t.ID, "", "screenshots_captured", map[string]any{"count": n})
 		}
 	}
 	activeRunner := c.GetRunner()
@@ -567,6 +594,7 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 	if !resp.OK {
 		_ = c.Store.UpdateTaskStatus(ctx, t.ID, "failed", resp.Err, false)
 		c.emit(ctx, m.ID, t.ID, runID, "run_failed", map[string]any{"err": resp.Err, "exit_code": resp.ExitCode})
+		c.escalateFailure(ctx, m.ID, t.ID, node.ID, resp.Err)
 		return nil
 	}
 
@@ -594,6 +622,7 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 			}
 			_ = c.Store.UpdateTaskStatus(ctx, t.ID, "failed", reason, false)
 			c.emit(ctx, m.ID, t.ID, runID, "gate_failed", map[string]any{"node": node.ID, "phase": "post", "gates": results})
+			c.escalateFailure(ctx, m.ID, t.ID, node.ID, reason)
 			return nil
 		}
 		c.emit(ctx, m.ID, t.ID, runID, "rule_transition", map[string]any{"node": node.ID, "phase": "post", "outcome": "pass"})
@@ -601,6 +630,11 @@ func (c *Core) executeNode(ctx context.Context, m store.Mission, p *pack.Pack, t
 
 	_ = c.Store.UpdateTaskStatus(ctx, t.ID, "done", "", false)
 	c.emit(ctx, m.ID, t.ID, runID, "run_done", map[string]any{"node": node.ID, "resumed": resp.Resumed, "duration_ms": resp.Duration.Milliseconds()})
+	if m.PackID == "ui-ux-design" && node.ID == "polish" {
+		if ExportDesignSystemFromHTML(m.VaultPath, m.ID) {
+			c.emit(ctx, m.ID, t.ID, "", "design_system_locked", map[string]any{"source_mission": m.ID, "path": "vault/30-design/DESIGN_SYSTEM.md"})
+		}
+	}
 	return nil
 }
 
@@ -631,12 +665,13 @@ func (c *Core) ResolveEscalation(ctx context.Context, escID, resolution string) 
 				}
 			}
 		}
-		// Persist review note inside the mission vault if available.
+		// Persist review note inside the mission vault and record taste feedback.
 		if m, merr := c.Store.GetMission(ctx, esc.MissionID); merr == nil && m.VaultPath != "" {
 			dir := filepath.Join(m.VaultPath, "50-decisions")
 			_ = os.MkdirAll(dir, 0o755)
 			note := fmt.Sprintf("---\nid: REVIEW-%s\ntype: decision\nmission: %s\nstatus: open\nsummary: Human requested changes at signoff.\n---\n\n# Human Review Feedback\n\n%s\n", esc.MissionID, esc.MissionID, feedback)
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("REVIEW-%s.md", esc.MissionID)), []byte(note), 0o644)
+			recordTasteFeedback(m.VaultPath, esc.MissionID, "avoid", feedback)
 		}
 		if targetID != "" {
 			_ = c.Store.UpdateTaskStatus(ctx, targetID, "pending", "Human review feedback — fix every item below:\n"+feedback, false)
@@ -644,6 +679,11 @@ func (c *Core) ResolveEscalation(ctx context.Context, escID, resolution string) 
 			_ = c.Store.UpdateMissionStatus(ctx, esc.MissionID, "active")
 			c.emit(ctx, esc.MissionID, targetID, "", "changes_requested", map[string]any{"id": esc.ID, "feedback": feedback})
 			return esc, nil
+		}
+	}
+	if strings.HasSuffix(esc.TaskID, ":human_pick") && strings.TrimSpace(resolution) != "" {
+		if m, merr := c.Store.GetMission(ctx, esc.MissionID); merr == nil && m.VaultPath != "" {
+			recordTasteFeedback(m.VaultPath, esc.MissionID, "pick", resolution)
 		}
 	}
 	_ = c.Store.UpdateTaskStatus(ctx, esc.TaskID, "done", "", false)
@@ -671,44 +711,21 @@ func (c *Core) RetryTask(ctx context.Context, missionID, taskID string) error {
 	return fmt.Errorf("task %q not found in mission %q", taskID, missionID)
 }
 
-// autoPickDirection commits the first exported variant and the brief's Style Dials
-// so Full Auto runs keep one consistent visual world across prototype and polish.
-func autoPickDirection(m store.Mission) string {
-	vaultDir := m.VaultPath
-	if vaultDir == "" {
-		vaultDir = filepath.Join(m.WorkspacePath, "vault")
+// escalateFailure surfaces terminal task failures as an open escalation so
+// dependent backlog missions never deadlock silently.
+func (c *Core) escalateFailure(ctx context.Context, missionID, taskID, nodeID, reason string) {
+	escID := c.nextID("ESC")
+	prompt := fmt.Sprintf("Task %q failed and is blocking downstream steps: %s", nodeID, truncate(reason, 220))
+	if err := c.Store.CreateEscalation(ctx, store.Escalation{
+		ID:        escID,
+		MissionID: missionID,
+		TaskID:    taskID,
+		Code:      "TASK_FAILED",
+		Prompt:    prompt,
+		Status:    "open",
+	}); err == nil {
+		c.emit(ctx, missionID, taskID, "", "escalation_opened", map[string]any{"id": escID, "code": "TASK_FAILED", "prompt": prompt})
 	}
-	dir := filepath.Join(vaultDir, "30-design", m.ID+"-variants")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	name := ""
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if ext != ".png" && ext != ".html" {
-			continue
-		}
-		if name == "" || (!strings.HasPrefix(name, "variant-") && strings.HasPrefix(e.Name(), "variant-")) {
-			name = e.Name()
-		}
-	}
-	if name == "" {
-		return ""
-	}
-	brief, _ := os.ReadFile(filepath.Join(filepath.Dir(dir), m.ID+"-brief.md"))
-	d := vault.ExtractDirection(brief)
-	dials := d.StyleDials
-	if dials == "" && d.SurfaceMode != "" {
-		dials = "surface:" + d.SurfaceMode
-	}
-	if dials == "" {
-		dials = "committed-variant"
-	}
-	return fmt.Sprintf("picked=%s; dials=%s", name, dials)
 }
 
 func firstFailure(results []dag.GateResult) string {

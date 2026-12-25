@@ -127,8 +127,17 @@ export function App() {
       setActiveProjectId(chosenProj);
       const ms = await loomApi.missions(chosenProj || undefined);
       if (ms.length > 0) {
-        setMissions(ms);
-        const pick = missionId && ms.some((m) => m.id === missionId) ? missionId : ms[0].id;
+        const ordered = [...ms].sort((a, b) => {
+          const na = a.title.match(/^BL-(\d+)/)?.[1];
+          const nb = b.title.match(/^BL-(\d+)/)?.[1];
+          if (na && nb) return Number(na) - Number(nb);
+          return a.created_at.localeCompare(b.created_at);
+        });
+        setMissions(ordered);
+        const pick =
+          missionId && ordered.some((m) => m.id === missionId)
+            ? missionId
+            : (ordered.find((m) => m.status === 'active') ?? ordered[0]).id;
         setActiveMissionId(pick);
         const d = await loomApi.missionDetail(pick);
         setDetail(d);
@@ -592,6 +601,60 @@ export function App() {
               </div>
             )}
           </div>
+        )}
+        {view === 'canvas' && missions.length > 1 && (
+          <section className="mb-4 surface rounded-xl p-3" aria-label="All backlogs overview">
+            <div className="flex items-center justify-between mb-2 px-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                Backlog Queue — 1-Page View ({missions.filter((m) => m.status === 'done').length}/{missions.length} done)
+              </span>
+              <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                BL-001 locks DESIGN_SYSTEM.md · BL-002+ inherit
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {missions.map((m) => {
+                const selected = m.id === activeMissionId;
+                const badge = m.title.match(/^(BL-\d+)/)?.[1] ?? m.id;
+                const shortTitle = m.title.replace(/^BL-\d+\s*[—-]\s*/, '');
+                const dotColor =
+                  m.status === 'done'
+                    ? 'var(--signal-ok)'
+                    : m.status === 'failed'
+                      ? 'var(--signal-err)'
+                      : m.status === 'active'
+                        ? 'var(--signal-run)'
+                        : 'var(--text-muted)';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => void refreshLive(m.id, activeProjectId)}
+                    className="text-left rounded-lg px-3 py-2 border transition flex items-center gap-2.5 min-h-[44px]"
+                    style={{
+                      background: selected ? 'var(--accent-soft)' : 'var(--bg-elevated, transparent)',
+                      borderColor: selected ? 'var(--accent)' : 'var(--border)',
+                    }}
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: dotColor }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold tabular-nums" style={{ color: selected ? 'var(--accent)' : 'var(--text-muted)' }}>
+                          {badge}
+                        </span>
+                        <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+                          {m.status}
+                        </span>
+                      </span>
+                      <span className="block text-xs font-medium truncate" style={{ color: 'var(--text)' }}>
+                        {shortTitle}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         )}
         {view === 'canvas' && (
           detail ? (

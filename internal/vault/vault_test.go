@@ -151,3 +151,74 @@ func TestPacketInjectsCommittedVisualWorld(t *testing.T) {
 		}
 	}
 }
+
+func TestInlineSkillSurvivesTightPacketBudget(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	longRole := strings.Repeat("Rule line for designer workflow. ", 80)
+	pkt, err := vault.BuildContextPacket(ctx, st, vault.PacketRequest{
+		MissionID:   "MSN-9",
+		MissionGoal: "Design dashboard",
+		RolePrompt:  longRole,
+		LastError:   "Retry after gate failure.",
+		MaxBytes:    2048,
+		Node: pack.Node{
+			ID:        "variants",
+			Role:      "designer",
+			Writes:    []string{"vault/30-design/{{mission}}-variants"},
+			PostGates: []string{"html_craft"},
+		},
+		Skills: []*pack.Skill{
+			{ID: "impeccable", Inline: true, Path: "skills/impeccable/SKILL.md", Body: "# Impeccable\nRefuse flat slop."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildContextPacket: %v", err)
+	}
+	if !strings.Contains(pkt.Markdown, "Refuse flat slop.") {
+		t.Fatalf("expected inline skill body to remain inlined under tight packet budget")
+	}
+}
+
+func TestPacketInjectsTasteMemoryAndScreenshots(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	tmp := t.TempDir()
+	tasteDir := filepath.Join(tmp, "50-decisions")
+	shotDir := filepath.Join(tmp, "30-design", "MSN-42-screenshots")
+	_ = os.MkdirAll(tasteDir, 0o755)
+	_ = os.MkdirAll(shotDir, 0o755)
+	_ = os.WriteFile(filepath.Join(tasteDir, "TASTE.md"), []byte("# Taste\n\n## Like\n- Warm editorial serif\n\n## Avoid\n- Rainbow SaaS cards\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(shotDir, "desktop-1280.png"), []byte("png"), 0o644)
+
+	pkt, err := vault.BuildContextPacket(ctx, st, vault.PacketRequest{
+		MissionID:   "MSN-42",
+		MissionGoal: "Critique LMS prototype",
+		VaultPath:   tmp,
+		Node:        pack.Node{ID: "critique", Role: "critic"},
+	})
+	if err != nil {
+		t.Fatalf("BuildContextPacket: %v", err)
+	}
+	for _, want := range []string{
+		"## Personal Taste Memory (from TASTE.md)",
+		"[LIKE] Warm editorial serif",
+		"[AVOID] Rainbow SaaS cards",
+		"## Rendered Screenshots (Inspect Visually)",
+		"desktop-1280.png",
+	} {
+		if !strings.Contains(pkt.Markdown, want) {
+			t.Fatalf("packet missing %q", want)
+		}
+	}
+}

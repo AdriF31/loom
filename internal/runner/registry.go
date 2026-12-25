@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 type RunnerInfo struct {
@@ -41,6 +42,31 @@ func resolveBin(kind, override string) string {
 	return kind
 }
 
+// lookupBin resolves override/env/PATH and falls back to common user install paths
+// (e.g. ~/.gemini/bin/agy) when a runner isn't on the daemon's PATH.
+func lookupBin(kind, override string) (string, bool) {
+	bin := resolveBin(kind, override)
+	if p, err := exec.LookPath(bin); err == nil {
+		return p, true
+	}
+	if override == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			for _, dir := range []string{
+				filepath.Join(home, ".gemini", "bin"),
+				filepath.Join(home, ".local", "bin"),
+				"/opt/homebrew/bin",
+				"/usr/local/bin",
+			} {
+				cand := filepath.Join(dir, bin)
+				if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+					return cand, true
+				}
+			}
+		}
+	}
+	return bin, false
+}
+
 // ListAvailable reports installation status for agy, kiro, claude, and fake runners.
 func ListAvailable() []RunnerInfo {
 	out := make([]RunnerInfo, 0, len(defaultDefs))
@@ -49,12 +75,11 @@ func ListAvailable() []RunnerInfo {
 			out = append(out, RunnerInfo{Kind: "fake", Bin: "built-in", Available: true})
 			continue
 		}
-		bin := resolveBin(d.kind, "")
-		path, err := exec.LookPath(bin)
+		path, ok := lookupBin(d.kind, "")
 		out = append(out, RunnerInfo{
 			Kind:      d.kind,
-			Bin:       firstNonEmpty(path, bin),
-			Available: err == nil,
+			Bin:       path,
+			Available: ok,
 		})
 	}
 	return out
@@ -69,19 +94,11 @@ func NewByKind(kind, binOverride string) (Runner, error) {
 		if d.kind != kind {
 			continue
 		}
-		bin := resolveBin(kind, binOverride)
-		resolved, err := exec.LookPath(bin)
-		if err != nil {
-			return nil, fmt.Errorf("runner %q binary %q not found in PATH", kind, bin)
+		resolved, ok := lookupBin(kind, binOverride)
+		if !ok {
+			return nil, fmt.Errorf("runner %q binary %q not found in PATH or common install dirs", kind, resolved)
 		}
 		return NewCLIRunner(kind, resolved, nil), nil
 	}
 	return nil, fmt.Errorf("unknown runner %q (supported: agy, kiro, claude, fake)", kind)
-}
-
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }

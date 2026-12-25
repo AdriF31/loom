@@ -247,6 +247,9 @@ func evalSingleGate(ctx context.Context, gate string, ec EvalContext) GateResult
 	case "critique_fixes":
 		return checkCritiqueFixes(ec, arg)
 
+	case "html_craft":
+		return checkHTMLCraft(ec)
+
 	case "cmd_exit_zero":
 		if strings.TrimSpace(arg) == "" {
 			return GateResult{Gate: gate, Passed: false, Reason: "missing command"}

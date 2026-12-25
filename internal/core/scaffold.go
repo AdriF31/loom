@@ -56,6 +56,16 @@ _Key screens/states the design must cover, with entry and exit conditions._
 - typography: geometric
 - palette_mode: dark-studio
 
+## Design Tokens
+- bg: #0F1115
+- surface: #161920
+- ink: #ECEEF2
+- muted: #8D94A5
+- border: #262B36
+- accent: #E85D3F
+- fonts: "Space Grotesk" (display), "Plus Jakarta Sans" (body)
+- elevation: 1px hairline border OR subtle shadow (never both, never nested)
+
 ## Signature Element
 _One visual detail unique to this product that cannot appear in a generic template (e.g. "a live waveform in the nav", "drag-to-reorder rows with a rubber-band spring"). Be specific._
 
@@ -217,6 +227,39 @@ Preset: `+"`%s`"+` | Project ID: `+"`%s`"+`
 6. **UI/UX:** When FigCraft headless MCP is configured, call `+"`agent_folders`"+` first, save `+"`design.figcraft`"+` in `+"`vault/30-design/`"+`, and export PNG/HTML previews into `+"`vault/30-design/<mission>-variants/`"+`.
 `, p.Name, p.PackID, p.ID)
 	writeIfMissing(filepath.Join(p.DirPath, "AGENTS.md"), agents)
+
+	// Write personal taste memory template only if missing (never overwrite user edits).
+	taste := `---
+id: TASTE
+type: decision
+mission: GLOBAL
+status: active
+summary: "Personal visual taste memory (7 Impeccable dimensions) injected into design briefs, variants, critique, and polish."
+tags: [design, taste]
+---
+
+# Personal Taste Memory
+
+## Like
+- Typography: distinct display (line-height 1.05–1.15, tracking -0.02em) + readable body (1.5–1.6, 65–72ch), tabular-nums on KPIs/numbers
+- Color & Surface: one intentional dominant surface (warm cream, tinted stone, or deep studio dark); muted text tinted from ink/surface (>= 4.5:1); max 1–2 accents
+- Layout & Rhythm: asymmetric hierarchy readable in 1 second; 4/8px spacing scale; inter-group gap >= 2x intra-group gap; single elevation layer
+- Motion: 1 authored motion signature per product, exponential ease-out entrances, spring only for tactile feedback, prefers-reduced-motion respected
+- Iconography & Polish: crisp inline <svg> (stroke 1.75–2), ::selection, caret-color, scrollbar-color, focus-visible >= 3:1
+- Copy: authentic domain voice anchored to the user's real task
+
+## Avoid
+- Inter default, monospace-as-costume, #F5F5F5 + #10B981 SaaS clichés, rainbow card grids
+- Nested bordered cards, repetitive 3-up uniform stat cards, gradient text, decorative frosted glass
+- Empty icon/avatar placeholder boxes, emoji-as-UI-icons, perpetual infinite bounce/pulse loops
+- Generic greetings ("Welcome back, User!"), lorem ipsum, or leaked internal spec wording
+
+## Anchors
+- Replace with 2–3 products/URLs you admire (e.g. Linear precision, Stripe Press editorial warmth, Raycast tactile dark, Notion Calendar airy calm)
+`
+	if p.PackID == "ui-ux-design" || p.PackID == "software-engineering" {
+		writeIfMissing(filepath.Join(p.VaultPath, "50-decisions", "TASTE.md"), taste)
+	}
 
 	for name, body := range vaultTemplates {
 		writeIfMissing(filepath.Join(p.VaultPath, "90-templates", name), body)

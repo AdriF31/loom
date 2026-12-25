@@ -93,6 +93,11 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 	var timedOutIdle atomic.Bool
 
 	// Idle watchdog: stops finished CLI runs held open by lingering MCP child processes.
+	// agy emits stream-json events only between tool calls, so give it a wider quiet window.
+	idleTimeout := DefaultIdleTimeout
+	if r.kind == "agy" {
+		idleTimeout = 5 * time.Minute
+	}
 	watchDone := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
@@ -105,7 +110,7 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 				return
 			case <-ticker.C:
 				idleFor := time.Since(time.Unix(0, lastActivity.Load()))
-				if idleFor >= DefaultIdleTimeout {
+				if idleFor >= idleTimeout {
 					timedOutIdle.Store(true)
 					if cmd.Process != nil {
 						_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
@@ -119,6 +124,7 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 
 	var mu sync.Mutex
 	var outLines []string
+	var detectedSessionID string
 	consume := func(rc io.ReadCloser) {
 		scanner := bufio.NewScanner(rc)
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -127,6 +133,13 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 			line := strings.TrimSpace(scanner.Text())
 			if line == "" {
 				continue
+			}
+			if detectedSessionID == "" && strings.Contains(line, `"conversation_id"`) {
+				if id := extractJSONString(line, "conversation_id"); id != "" {
+					mu.Lock()
+					detectedSessionID = id
+					mu.Unlock()
+				}
 			}
 			mu.Lock()
 			outLines = append(outLines, line)
@@ -152,7 +165,7 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 	out := strings.TrimSpace(strings.Join(outLines, "\n"))
 	if timedOutIdle.Load() {
 		if len(out) < 400 {
-			err = fmt.Errorf("idle timeout after %s with minimal output (%d bytes)", DefaultIdleTimeout, len(out))
+			err = fmt.Errorf("idle timeout after %s with minimal output (%d bytes)", idleTimeout, len(out))
 		} else {
 			// Real activity happened before a lingering MCP stdio child held the CLI open; let post-gates verify saved artifacts.
 			err = nil
@@ -176,10 +189,26 @@ func (r *CLIRunner) Run(ctx context.Context, req RunRequest) RunResponse {
 			resp.ExitCode = 1
 		}
 	}
-	if resp.CLISessionID == "" && r.kind != "kiro" {
+	if detectedSessionID != "" && !timedOutIdle.Load() {
+		resp.CLISessionID = detectedSessionID
+	} else if timedOutIdle.Load() {
+		// Never resume a timed-out conversation on retry; start fresh.
+		resp.CLISessionID = ""
+	} else if resp.CLISessionID == "" && r.kind != "kiro" && r.kind != "agy" {
 		resp.CLISessionID = fmt.Sprintf("%s-%s-%d", req.MissionID, req.Role, start.UnixNano())
 	}
 	return resp
+}
+
+var convIDRe = regexp.MustCompile(`"conversation_id"\s*:\s*"([^"]+)"`)
+
+func extractJSONString(line, key string) string {
+	if key == "conversation_id" {
+		if m := convIDRe.FindStringSubmatch(line); len(m) == 2 {
+			return m[1]
+		}
+	}
+	return ""
 }
 
 func detectToolName(line string) string {
@@ -208,6 +237,10 @@ func (r *CLIRunner) buildArgs(req RunRequest) []string {
 			args = append(args, "--resume", req.CLISessionID)
 		}
 	case "agy":
+		args = append(args, "--mode", "auto", "--dangerously-skip-permissions", "--output-format", "stream-json")
+		if req.CLISessionID != "" {
+			args = append(args, "--conversation", req.CLISessionID)
+		}
 		args = append(args, "-p", req.Packet)
 	case "kiro":
 		args = append(args, "chat", "--no-interactive", "--trust-all-tools")

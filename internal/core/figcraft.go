@@ -8,7 +8,7 @@ import (
 )
 
 func usesFigCraft(packID string) bool {
-	return packID == "ui-ux-design" || packID == "software-engineering"
+	return packID == "software-engineering"
 }
 
 // FindFigCraftCLI locates the figcraft-cli binary from env, PATH, or common install paths.

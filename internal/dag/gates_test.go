@@ -229,3 +229,49 @@ func TestCritiqueFixesGate(t *testing.T) {
 		t.Fatal("expected critique_fixes pass when every FAIL item is addressed")
 	}
 }
+
+func TestHTMLCraftGate(t *testing.T) {
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "vault", "30-design", "MSN-1-variants")
+	_ = os.MkdirAll(dir, 0o755)
+	ec := dag.EvalContext{
+		WorkspacePath: tmp,
+		VaultPath:     filepath.Join(tmp, "vault"),
+		MissionID:     "MSN-1",
+		Writes:        []string{"vault/30-design/{{mission}}-variants"},
+	}
+
+	slop := `<html><head><style>
+body { font-family: Inter, sans-serif; background: #FAFAF9; color: #111; }
+.panel { border: 1px solid #E5E5E5; }
+.card { border: 1px solid #E5E5E5; }
+.accent { color: #10B981; }
+</style></head><body>
+<h1>Good morning, Alex 👋</h1>
+<div class="icon-bell"></div>
+<div class="panel"><div class="card">Nested</div></div>
+</body></html>`
+	_ = os.WriteFile(filepath.Join(dir, "bad.html"), []byte(slop), 0o644)
+
+	res, ok := dag.RunGates(context.Background(), []string{"html_craft"}, ec)
+	if ok || len(res) != 1 {
+		t.Fatalf("expected html_craft failure for slop HTML, got ok=%v res=%+v", ok, res)
+	}
+	for _, want := range []string{"Inter", "empty icon/avatar", "#10B981", "nested bordered", "emoji glyph"} {
+		if !strings.Contains(res[0].Reason, want) {
+			t.Fatalf("expected reason to mention %q, got %q", want, res[0].Reason)
+		}
+	}
+
+	clean := `<html><head><style>
+body { font-family: "Plus Jakarta Sans", sans-serif; background: #FAF7F2; color: #1C1917; }
+.card { border: 1px solid #DDD6CA; }
+</style></head><body>
+<button class="icon-bell"><svg viewBox="0 0 24 24"></svg></button>
+<div class="card">Clean single layer</div>
+</body></html>`
+	_ = os.WriteFile(filepath.Join(dir, "bad.html"), []byte(clean), 0o644)
+	if res, ok = dag.RunGates(context.Background(), []string{"html_craft"}, ec); !ok {
+		t.Fatalf("expected html_craft pass for clean HTML, got %+v", res)
+	}
+}

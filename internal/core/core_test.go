@@ -184,3 +184,77 @@ func TestFullAutoAutoPickDirection(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoPickPrefersCleanCraftVariantAndEscalatesTerminalFailure(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	vd := filepath.Join(ws, "vault")
+	_ = os.MkdirAll(filepath.Join(vd, "30-design"), 0o755)
+
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	reg := &pack.Registry{
+		Skills: map[string]*pack.Skill{},
+		Packs: map[string]*pack.Pack{
+			"ui-pick": {
+				ID: "ui-pick", AutonomyDefault: "full",
+				Roles: map[string]pack.Role{"designer": {Summary: "Design"}},
+				Nodes: []pack.Node{
+					{ID: "variants", Role: "designer", Kind: "agent", Writes: []string{"vault/30-design/{{mission}}-variants"}, PostGates: []string{"min_variants:2"}},
+					{ID: "human_pick", Kind: "checkpoint", DependsOn: []string{"variants"}},
+					{ID: "prototype", Role: "designer", Kind: "agent", DependsOn: []string{"human_pick"}, Writes: []string{"vault/30-design/{{mission}}-prototype.html"}, PostGates: []string{"file_exists"}},
+				},
+			},
+		},
+	}
+
+	fr := &runner.FakeRunner{
+		Fn: func(_ context.Context, req runner.RunRequest) runner.RunResponse {
+			if strings.Contains(req.TaskID, ":variants") {
+				dir := filepath.Join(vd, "30-design", req.MissionID+"-variants")
+				_ = os.MkdirAll(dir, 0o755)
+				// Alphabetically first, but slop HTML.
+				_ = os.WriteFile(filepath.Join(dir, "variant-a-slop.html"), []byte(`<style>body{font-family:Inter,sans-serif;background:#FAFAF9;color:#10B981}</style><div class="icon-bell"></div>`), 0o644)
+				// Alphabetically second, but clean HTML + paired PNG.
+				_ = os.WriteFile(filepath.Join(dir, "variant-b-clean.html"), []byte(`<style>body{font-family:"Plus Jakarta Sans",sans-serif;background:#FAF7F2}</style><button><svg></svg></button>`), 0o644)
+				_ = os.WriteFile(filepath.Join(dir, "variant-b-clean.png"), []byte("png"), 0o644)
+				return runner.RunResponse{OK: true, CLISessionID: "s1", Output: "ok"}
+			}
+			// Simulate terminal runner failure on prototype.
+			return runner.RunResponse{OK: false, ExitCode: 1, Err: "simulated failure"}
+		},
+	}
+
+	c := core.New(st, reg, fr, ws, vd, nil)
+	m, err := c.CreateMission(ctx, core.CreateMissionInput{
+		Title: "Auto Pick Craft", PackID: "ui-pick", Goal: "Test", Autonomy: "full",
+	})
+	if err != nil {
+		t.Fatalf("CreateMission: %v", err)
+	}
+	for i := 1; i <= 3; i++ {
+		if err := c.TickMission(ctx, m.ID); err != nil {
+			t.Fatalf("tick %d: %v", i, err)
+		}
+	}
+	escs, _ := st.ListEscalations(ctx, m.ID)
+	var picked, failed bool
+	for _, e := range escs {
+		if e.Status == "resolved" && strings.Contains(e.Resolution, "picked=variant-b-clean.html") {
+			picked = true
+		}
+		if e.Status == "open" && e.Code == "TASK_FAILED" {
+			failed = true
+		}
+	}
+	if !picked {
+		t.Fatalf("expected auto-pick to prefer variant-b-clean.html over slop variant-a-slop.html, got %+v", escs)
+	}
+	if !failed {
+		t.Fatalf("expected open TASK_FAILED escalation on terminal failure, got %+v", escs)
+	}
+}

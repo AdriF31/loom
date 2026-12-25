@@ -45,33 +45,53 @@ type PacketRequest struct {
 	MaxBytes    int
 }
 
-// Direction holds the binding surface mode and Style Dials declared in a design brief.
+// Direction holds the binding surface mode, Style Dials, and concrete Design Tokens from a brief.
 type Direction struct {
-	SurfaceMode string
-	StyleDials  string
+	SurfaceMode  string
+	StyleDials   string
+	DesignTokens string
 }
 
-// ExtractDirection reads Surface Mode and the ## Style Dials bullets from a brief.
+// ExtractDirection reads Surface Mode, ## Style Dials, and ## Design Tokens bullets from a brief.
 func ExtractDirection(raw []byte) Direction {
 	var d Direction
 	var dials []string
-	inDials := false
+	var tokens []string
+	section := ""
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "## ") {
-			inDials = strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(line, "## ")), "Style Dials")
+			h := strings.TrimSpace(strings.TrimPrefix(line, "## "))
+			switch {
+			case strings.EqualFold(h, "Style Dials"):
+				section = "dials"
+			case strings.EqualFold(h, "Design Tokens"):
+				section = "tokens"
+			default:
+				section = ""
+			}
 			continue
 		}
 		if strings.HasPrefix(line, "Surface Mode:") && d.SurfaceMode == "" {
 			d.SurfaceMode = strings.TrimSpace(strings.TrimPrefix(line, "Surface Mode:"))
 		}
-		if inDials && strings.HasPrefix(line, "- ") {
-			dials = append(dials, strings.TrimSpace(strings.TrimPrefix(line, "- ")))
+		if strings.HasPrefix(line, "- ") {
+			item := strings.TrimSpace(strings.TrimPrefix(line, "- "))
+			switch section {
+			case "dials":
+				dials = append(dials, item)
+			case "tokens":
+				tokens = append(tokens, item)
+			}
 		}
 	}
 	d.StyleDials = strings.Join(dials, "; ")
 	if len(d.StyleDials) > 360 {
 		d.StyleDials = d.StyleDials[:357] + "..."
+	}
+	d.DesignTokens = strings.Join(tokens, "; ")
+	if len(d.DesignTokens) > 480 {
+		d.DesignTokens = d.DesignTokens[:477] + "..."
 	}
 	return d
 }
@@ -237,7 +257,7 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		sb.WriteString("\n\n")
 	}
 
-	if dir := briefDirection(req); dir.SurfaceMode != "" || dir.StyleDials != "" {
+	if dir := briefDirection(req); dir.SurfaceMode != "" || dir.StyleDials != "" || dir.DesignTokens != "" {
 		sb.WriteString("## Committed Visual World (from Brief)\n")
 		if dir.SurfaceMode != "" {
 			fmt.Fprintf(&sb, "- Surface mode: %s\n", dir.SurfaceMode)
@@ -245,7 +265,30 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		if dir.StyleDials != "" {
 			fmt.Fprintf(&sb, "- Style Dials: %s\n", dir.StyleDials)
 		}
+		if dir.DesignTokens != "" {
+			fmt.Fprintf(&sb, "- Design Tokens: %s\n", dir.DesignTokens)
+		}
 		sb.WriteString("- Binding across variants, prototype, and polish; never fall back to generic defaults.\n\n")
+	}
+
+	if taste := tasteMemory(req); taste != "" {
+		sb.WriteString("## Personal Taste Memory (from TASTE.md)\n")
+		sb.WriteString(taste)
+		sb.WriteString("\n\n")
+	}
+
+	if ds := designSystemLock(req); ds != "" {
+		sb.WriteString("## Locked Design System (from DESIGN_SYSTEM.md — BL-002+ Must Inherit)\n")
+		sb.WriteString(ds)
+		sb.WriteString("\n\n")
+	}
+
+	if shots := screenshotHints(req); len(shots) > 0 {
+		sb.WriteString("## Rendered Screenshots (Inspect Visually)\n")
+		for _, sp := range shots {
+			fmt.Fprintf(&sb, "- %s\n", sp)
+		}
+		sb.WriteString("\n")
 	}
 
 	if le := strings.TrimSpace(req.LastError); le != "" {
@@ -306,6 +349,9 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 		sb.WriteString("- Persist artifacts with file/save/export tools; in-memory documents alone fail post-gates.\n\n")
 	}
 
+	// Always inline explicit inline skills (e.g. impeccable craft floor) so they are
+	// never silently dropped on retries or long role contracts.
+	const maxInlineSkillBytes = 1800
 	var skillsUsed []string
 	if len(req.Skills) > 0 {
 		sb.WriteString("## Active Skills\n")
@@ -313,7 +359,9 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 			skillsUsed = append(skillsUsed, sk.ID)
 			resolvedPath := pack.ResolveSkillPath(req.RootDir, req.RunnerKind, sk)
 			line := fmt.Sprintf("- %s: %s\n", sk.ID, resolvedPath)
-			if (sk.Inline || sk.Source == "local") && sk.Body != "" && sb.Len()+len(sk.Body)+64 < maxBytes {
+			if sk.Inline && sk.Body != "" && len(sk.Body) <= maxInlineSkillBytes {
+				line = fmt.Sprintf("### %s (%s)\n%s\n", sk.ID, resolvedPath, sk.Body)
+			} else if sk.Source == "local" && sk.Body != "" && sb.Len()+len(sk.Body)+64 < maxBytes {
 				line = fmt.Sprintf("### %s (%s)\n%s\n", sk.ID, resolvedPath, sk.Body)
 			}
 			sb.WriteString(line)
@@ -337,6 +385,9 @@ func BuildContextPacket(ctx context.Context, st *store.Store, req PacketRequest)
 			}
 			if strings.HasPrefix(g, "distinct_variants") {
 				sb.WriteString("  (at least N structurally distinct layouts; recolored clones fail)\n")
+			}
+			if g == "html_craft" {
+				sb.WriteString("  (no Inter default, no empty icon-* divs/placeholder boxes, no nested bordered cards, no banned #10B981/#F5F5F5 slop defaults)\n")
 			}
 			if g == "critique_fixes" {
 				sb.WriteString("  (polish report must address every FAIL item from the critique)\n")
@@ -374,11 +425,97 @@ func briefDirection(req PacketRequest) Direction {
 		if err != nil {
 			continue
 		}
-		if d := ExtractDirection(raw); d.SurfaceMode != "" || d.StyleDials != "" {
+		if d := ExtractDirection(raw); d.SurfaceMode != "" || d.StyleDials != "" || d.DesignTokens != "" {
 			return d
 		}
 	}
 	return Direction{}
+}
+
+// tasteMemory extracts compact Like/Avoid bullets from vault/50-decisions/TASTE.md
+// so the designer adapts to the user's personal preferences across missions.
+func tasteMemory(req PacketRequest) string {
+	switch req.Node.ID {
+	case "brief", "variants", "design_variants", "prototype", "critique", "polish":
+	default:
+		return ""
+	}
+	vaultDir := req.VaultPath
+	if vaultDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(vaultDir, "50-decisions", "TASTE.md"))
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	section := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "## ") {
+			h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(line, "## ")))
+			if h == "like" || h == "avoid" || h == "anchors" || h == "learned" {
+				section = h
+			} else {
+				section = ""
+			}
+			continue
+		}
+		if section != "" && strings.HasPrefix(line, "- ") {
+			lines = append(lines, fmt.Sprintf("- [%s] %s", strings.ToUpper(section), strings.TrimSpace(strings.TrimPrefix(line, "- "))))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > 2000 {
+		out = out[:1997] + "..."
+	}
+	return out
+}
+
+// designSystemLock injects the locked vault/30-design/DESIGN_SYSTEM.md into subsequent
+// ui-ux-design missions so BL-002+ screens inherit exact fonts, palette, and elevation rules.
+func designSystemLock(req PacketRequest) string {
+	switch req.Node.ID {
+	case "brief", "prototype", "critique", "polish":
+	default:
+		return ""
+	}
+	if req.VaultPath == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(req.VaultPath, "30-design", "DESIGN_SYSTEM.md"))
+	if err != nil {
+		return ""
+	}
+	_, body := splitFrontmatter(raw)
+	text := strings.TrimSpace(string(body))
+	if len(text) > 1200 {
+		text = text[:1197] + "..."
+	}
+	return text
+}
+
+// screenshotHints lists rendered prototype screenshots generated for critique.
+func screenshotHints(req PacketRequest) []string {
+	if req.Node.ID != "critique" || req.VaultPath == "" || req.MissionID == "" {
+		return nil
+	}
+	dir := filepath.Join(req.VaultPath, "30-design", req.MissionID+"-screenshots")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".png") {
+			continue
+		}
+		out = append(out, filepath.Join("vault", "30-design", req.MissionID+"-screenshots", e.Name()))
+	}
+	return out
 }
 
 func templateForWrite(path string) string {

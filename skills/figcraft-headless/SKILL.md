@@ -3,7 +3,7 @@ id: figcraft-headless
 title: FigCraft Headless MCP Workflow
 packs: [ui-ux-design, software-engineering]
 roles: [designer, critic, frontend]
-stages: [variants, design_variants, prototype, critique, polish, build]
+stages: [figcraft_doc, build]
 router_tokens: 340
 target_est_tokens: 340
 when: ui_present

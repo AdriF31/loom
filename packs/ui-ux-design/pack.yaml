@@ -1,19 +1,19 @@
 id: ui-ux-design
 title: UI/UX Design Studio
-description: Distinct visual worlds, interactive variants, human pick, prototype, and critique powered by FigCraft headless and Impeccable.
+description: Distinct visual worlds, interactive HTML/CSS prototypes with inline SVG icons, human pick, and Impeccable critique.
 autonomy_default: checkpoint-design
 roles:
   strategist:
-    summary: Frame UX architecture, surface mode, and user flows in an atomic Obsidian brief.
+    summary: Frame UX architecture, surface mode, concrete design tokens, and user flows in an atomic Obsidian brief.
     skills: [impeccable, research-sourcing, caveman]
     write_scopes: ["vault/30-design/**"]
   designer:
-    summary: Produce 2-3 distinct directions in FigCraft headless MCP (design.figcraft + PNG/HTML previews) and refine the chosen prototype.
-    skills: [figcraft-headless, impeccable, prod-frontend, caveman]
+    summary: Produce 3 distinct self-contained HTML/CSS directions with inline SVG icons, refine the chosen prototype, and apply Impeccable polish fixes.
+    skills: [impeccable, prod-frontend, caveman]
     write_scopes: ["vault/30-design/**"]
   critic:
-    summary: Audit accessibility, responsive reflow, motion, and craft against FigCraft exports with heuristic rubric.
-    skills: [figcraft-headless, impeccable, verification-before-completion, caveman]
+    summary: Audit accessibility, responsive reflow, motion, copy, and craft against the exported HTML prototype with heuristic rubric.
+    skills: [impeccable, verification-before-completion, caveman]
     write_scopes: ["vault/30-design/**"]
 nodes:
   - id: brief
@@ -28,7 +28,7 @@ nodes:
     depends_on: [brief]
     reads: ["vault/30-design/{{mission}}-brief.md"]
     writes: ["vault/30-design/{{mission}}-variants"]
-    post_gates: ["min_variants:2", "distinct_variants:2"]
+    post_gates: ["min_variants:2", "distinct_variants:2", "html_craft"]
   - id: human_pick
     kind: checkpoint
     depends_on: [variants]
@@ -39,7 +39,7 @@ nodes:
     depends_on: [human_pick]
     reads: ["vault/30-design/{{mission}}-brief.md", "vault/30-design/{{mission}}-variants"]
     writes: ["vault/30-design/{{mission}}-prototype.html"]
-    post_gates: ["file_exists"]
+    post_gates: ["file_exists", "html_craft"]
   - id: critique
     role: critic
     tier: deep
@@ -53,7 +53,7 @@ nodes:
     depends_on: [critique]
     reads: ["vault/30-design/{{mission}}-critique.md", "vault/30-design/{{mission}}-prototype.html"]
     writes: ["vault/30-design/{{mission}}-polished.html", "vault/30-design/{{mission}}-polish.md"]
-    post_gates: ["file_exists", "frontmatter_valid", "not_identical:vault/30-design/{{mission}}-prototype.html", "critique_fixes"]
+    post_gates: ["file_exists", "frontmatter_valid", "not_identical:vault/30-design/{{mission}}-prototype.html", "html_craft", "critique_fixes"]
   - id: human_signoff
     kind: checkpoint
     depends_on: [polish]
